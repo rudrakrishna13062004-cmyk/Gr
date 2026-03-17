@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A user of the QuickServe platform (Client, Provider, or Admin)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["client", "provider", "admin"] },
+        "createdAt": { "type": "timestamp" },
+        "providerProfile": {
+          "type": "object",
+          "description": "Additional details if the user is a provider",
+          "properties": {
+            "category": { "type": "string" },
+            "skills": { "type": "array", "items": { "type": "string" } },
+            "hourlyRate": { "type": "number" },
+            "rating": { "type": "number" },
+            "reviewCount": { "type": "number" },
+            "isVerified": { "type": "boolean" },
+            "location": { "type": "string" }
+          }
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "ServiceCategory": {
+      "title": "Service Category",
+      "description": "A category of services offered on the platform",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "icon": { "type": "string" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["name", "isActive"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A service booking request",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "providerId": { "type": "string" },
+        "providerName": { "type": "string" },
+        "serviceCategory": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "in_progress", "completed", "cancelled"] },
+        "scheduledAt": { "type": "timestamp" },
+        "address": { "type": "string" },
+        "notes": { "type": "string" },
+        "estimatedPrice": { "type": "number" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["clientId", "providerId", "status", "scheduledAt", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "A review left by a client for a provider",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "providerId": { "type": "string" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["bookingId", "clientId", "providerId", "rating", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A chat message for a booking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["bookingId", "senderId", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ServiceCategory" },
+      "description": "Service categories"
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Service bookings"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Provider reviews"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Chat messages"
+    }
+  }
+}

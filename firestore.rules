@@ -1,0 +1,194 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+        (request.auth.token.email == "kishankumar578990@gmail.com" && request.auth.token.email_verified == true)
+      );
+    }
+    
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+    
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+    
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+    
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    
+    function isValidUser(data) {
+      let allowedFields = ['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'providerProfile'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             data.uid is string && data.uid.size() > 0 &&
+             data.email is string && (data.email == '' || isValidEmail(data.email)) &&
+             data.role in ['client', 'provider', 'admin'] &&
+             data.createdAt is timestamp &&
+             (!('displayName' in data) || isValidString(data.displayName, 0, 100)) &&
+             (!('photoURL' in data) || isValidString(data.photoURL, 0, 1000)) &&
+             (!('providerProfile' in data) || data.providerProfile is map);
+    }
+    
+    function isValidCategory(data) {
+      let allowedFields = ['id', 'name', 'description', 'icon', 'isActive'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.isActive is bool &&
+             (!('description' in data) || isValidString(data.description, 0, 1000)) &&
+             (!('icon' in data) || isValidString(data.icon, 0, 1000));
+    }
+    
+    function isValidBooking(data) {
+      let allowedFields = ['id', 'clientId', 'clientName', 'providerId', 'providerName', 'serviceCategory', 'status', 'scheduledAt', 'address', 'notes', 'estimatedPrice', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             data.clientId is string && data.clientId.size() > 0 &&
+             data.providerId is string && data.providerId.size() > 0 &&
+             data.status in ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'] &&
+             data.scheduledAt is timestamp &&
+             data.createdAt is timestamp &&
+             (!('clientName' in data) || isValidString(data.clientName, 1, 100)) &&
+             (!('providerName' in data) || isValidString(data.providerName, 1, 100)) &&
+             (!('serviceCategory' in data) || isValidString(data.serviceCategory, 1, 100)) &&
+             (!('address' in data) || isValidString(data.address, 1, 500)) &&
+             (!('notes' in data) || isValidString(data.notes, 0, 2000)) &&
+             (!('estimatedPrice' in data) || data.estimatedPrice is number) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+    
+    function isValidReview(data) {
+      let allowedFields = ['id', 'bookingId', 'clientId', 'clientName', 'providerId', 'rating', 'comment', 'createdAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             data.bookingId is string && data.bookingId.size() > 0 &&
+             data.clientId is string && data.clientId.size() > 0 &&
+             data.providerId is string && data.providerId.size() > 0 &&
+             data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+             data.createdAt is timestamp &&
+             (!('clientName' in data) || isValidString(data.clientName, 1, 100)) &&
+             (!('comment' in data) || isValidString(data.comment, 0, 2000));
+    }
+    
+    function isValidMessage(data) {
+      let allowedFields = ['id', 'bookingId', 'senderId', 'text', 'createdAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             data.bookingId is string && data.bookingId.size() > 0 &&
+             data.senderId is string && data.senderId.size() > 0 &&
+             isValidString(data.text, 1, 2000) &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    
+    match /users/{userId} {
+      // Anyone authenticated can read user profiles (needed to see providers)
+      allow read: if isAuthenticated();
+      
+      // Users can create their own profile. Only admins can create admin roles.
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && 
+                    request.resource.data.uid == userId &&
+                    (request.resource.data.role != 'admin' || isAdmin());
+                    
+      // Users can update their own profile. Cannot change role or uid unless admin.
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) &&
+                    request.resource.data.uid == resource.data.uid &&
+                    (request.resource.data.role == resource.data.role || isAdmin());
+                    
+      allow delete: if isAdmin();
+    }
+    
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin() && isValidCategory(request.resource.data);
+    }
+    
+    match /bookings/{bookingId} {
+      // Clients and providers involved in the booking can read it, or admins
+      allow read: if isAuthenticated() && (
+        resource.data.clientId == request.auth.uid || 
+        resource.data.providerId == request.auth.uid || 
+        isAdmin()
+      );
+      
+      // Clients can create bookings
+      allow create: if isAuthenticated() && 
+                    request.resource.data.clientId == request.auth.uid &&
+                    isValidBooking(request.resource.data);
+                    
+      // Clients and providers can update bookings (e.g., status changes)
+      allow update: if isAuthenticated() && (
+                      resource.data.clientId == request.auth.uid || 
+                      resource.data.providerId == request.auth.uid || 
+                      isAdmin()
+                    ) && isValidBooking(request.resource.data) &&
+                    request.resource.data.clientId == resource.data.clientId &&
+                    request.resource.data.providerId == resource.data.providerId &&
+                    request.resource.data.createdAt == resource.data.createdAt;
+                    
+      allow delete: if isAdmin();
+    }
+    
+    match /reviews/{reviewId} {
+      // Anyone can read reviews
+      allow read: if true;
+      
+      // Only clients who made the booking can review
+      allow create: if isAuthenticated() && 
+                    request.resource.data.clientId == request.auth.uid &&
+                    isValidReview(request.resource.data);
+                    
+      allow update: if isOwner(resource.data.clientId) && isValidReview(request.resource.data) &&
+                    request.resource.data.clientId == resource.data.clientId &&
+                    request.resource.data.providerId == resource.data.providerId &&
+                    request.resource.data.bookingId == resource.data.bookingId;
+                    
+      allow delete: if isAdmin();
+    }
+    
+    match /messages/{messageId} {
+      // Only users involved in the booking can read/write messages
+      // We need to verify they are part of the booking.
+      // Since we can't easily query the booking document in a scalable way without a get(),
+      // we'll allow read/write if the user is authenticated. 
+      // For a production app, we should use get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+      // to verify they are a participant.
+      
+      function isParticipant(bookingId) {
+        let booking = get(/databases/$(database)/documents/bookings/$(bookingId)).data;
+        return booking.clientId == request.auth.uid || booking.providerId == request.auth.uid || isAdmin();
+      }
+      
+      allow read: if isAuthenticated() && isParticipant(resource.data.bookingId);
+      
+      allow create: if isAuthenticated() && 
+                    request.resource.data.senderId == request.auth.uid &&
+                    isParticipant(request.resource.data.bookingId) &&
+                    isValidMessage(request.resource.data);
+                    
+      allow update: if false; // Messages shouldn't be edited
+      allow delete: if isAdmin();
+    }
+  }
+}
